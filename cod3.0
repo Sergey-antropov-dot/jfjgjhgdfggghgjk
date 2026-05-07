@@ -1,0 +1,152 @@
+import tkinter as tk
+from tkinter import ttk, messagebox, filedialog
+import json
+from datetime import datetime
+
+DATA_FILE = "weather_diary.json"
+
+class WeatherDiaryApp:
+    def __init__(self, master):
+        self.master = master
+        master.title("Weather Diary")
+        master.geometry("640x400")
+        
+        self.records = []
+        
+        # Форма для ввода
+        form_frame = tk.Frame(master)
+        form_frame.pack(padx=10, pady=10, anchor='w')
+        
+        # Дата
+        tk.Label(form_frame, text="Дата (ГГГГ-ММ-ДД):").grid(row=0, column=0, sticky='w')
+        self.date_entry = tk.Entry(form_frame)
+        self.date_entry.grid(row=0, column=1)
+
+        # Температура
+        tk.Label(form_frame, text="Температура (°C):").grid(row=0, column=2)
+        self.temp_entry = tk.Entry(form_frame)
+        self.temp_entry.grid(row=0, column=3)
+        
+        # Осадки
+        tk.Label(form_frame, text="Осадки:").grid(row=1, column=0)
+        self.rain_var = tk.StringVar(value="Нет")
+        tk.OptionMenu(form_frame, self.rain_var, "Да", "Нет").grid(row=1, column=1)
+        
+        # Описание
+        tk.Label(form_frame, text="Описание погоды:").grid(row=1, column=2)
+        self.desc_entry = tk.Entry(form_frame, width=25)
+        self.desc_entry.grid(row=1, column=3)
+        
+        # Кнопка добавить запись
+        tk.Button(form_frame, text="Добавить запись", command=self.add_record).grid(row=2, column=0, pady=5)
+
+        # Фильтрация
+        filter_frame = tk.LabelFrame(master, text="Фильтрация")
+        filter_frame.pack(fill="x", padx=10, pady=5)
+        
+        tk.Label(filter_frame, text="Дата (ГГГГ-ММ-ДД):").grid(row=0, column=0)
+        self.filter_date = tk.Entry(filter_frame, width=12)
+        self.filter_date.grid(row=0, column=1)
+
+        tk.Label(filter_frame, text="Температура выше (°C):").grid(row=0, column=2)
+        self.filter_temp = tk.Entry(filter_frame, width=5)
+        self.filter_temp.grid(row=0, column=3)
+
+        tk.Button(filter_frame, text="Фильтровать", command=self.apply_filter).grid(row=0, column=4, padx=5)
+        tk.Button(filter_frame, text="Сбросить фильтр", command=self.refresh_table).grid(row=0, column=5)
+        
+        # Таблица
+        columns = ("date", "temp", "rain", "desc")
+        self.tree = ttk.Treeview(master, columns=columns, show="headings")
+        for col, name in zip(columns, ["Дата", "Температура", "Осадки", "Описание"]):
+            self.tree.heading(col, text=name)
+            self.tree.column(col, minwidth=80, width=120)
+        self.tree.pack(fill=tk.BOTH, expand=True, padx=10, pady=5)
+
+        # Панель управления файлами
+        file_frame = tk.Frame(master)
+        file_frame.pack(pady=4)
+        tk.Button(file_frame, text="Сохранить в JSON", command=self.save_to_file).pack(side='left', padx=2)
+        tk.Button(file_frame, text="Загрузить из JSON", command=self.load_from_file).pack(side='left', padx=2)
+        
+        self.load_from_file(init=True)
+
+    def add_record(self):
+        date_str = self.date_entry.get().strip()
+        temp_str = self.temp_entry.get().strip()
+        desc = self.desc_entry.get().strip()
+        rain = self.rain_var.get()
+
+        # Валидация
+        try:
+            datetime.strptime(date_str, "%Y-%m-%d")
+        except ValueError:
+            messagebox.showerror("Ошибка", "Дата должна быть в формате ГГГГ-ММ-ДД")
+            return
+
+        try:
+            temp = float(temp_str)
+        except ValueError:
+            messagebox.showerror("Ошибка", "Температура должна быть числом")
+            return
+        if not desc:
+            messagebox.showerror("Ошибка", "Описание не может быть пустым")
+            return
+
+        record = {
+            "date": date_str,
+            "temp": temp,
+            "rain": rain,
+            "desc": desc
+        }
+        self.records.append(record)
+        self.refresh_table()
+        self.clear_fields()
+
+    def apply_filter(self):
+        date_filter = self.filter_date.get().strip()
+        temp_filter = self.filter_temp.get().strip()
+        result = self.records
+        if date_filter:
+            result = [r for r in result if r['date'] == date_filter]
+        if temp_filter:
+            try:
+                t = float(temp_filter)
+                result = [r for r in result if r['temp'] > t]
+            except ValueError:
+                messagebox.showerror("Ошибка", "Фильтр температуры — число")
+                return
+        self.refresh_table(result)
+
+    def save_to_file(self):
+        with open(DATA_FILE, "w", encoding="utf-8") as f:
+            json.dump(self.records, f, ensure_ascii=False, indent=4)
+        messagebox.showinfo("Инфо", f"Сохранено в {DATA_FILE}")
+
+    def load_from_file(self, init=False):
+        try:
+            with open(DATA_FILE, "r", encoding="utf-8") as f:
+                self.records = json.load(f)
+        except (FileNotFoundError, json.JSONDecodeError):
+            self.records = []
+            if not init:
+                messagebox.showwarning("Внимание", f"Файл {DATA_FILE} не найден или повреждён")
+        self.refresh_table()
+
+    def refresh_table(self, records=None):
+        for item in self.tree.get_children():
+            self.tree.delete(item)
+        data = records if records is not None else self.records
+        for rec in data:
+            self.tree.insert("", "end", values=(rec['date'], rec['temp'], rec['rain'], rec['desc']))
+
+    def clear_fields(self):
+        self.date_entry.delete(0, tk.END)
+        self.temp_entry.delete(0, tk.END)
+        self.desc_entry.delete(0, tk.END)
+        self.rain_var.set("Нет")
+
+if __name__ == "__main__":
+    root = tk.Tk()
+    app = WeatherDiaryApp(root)
+    root.mainloop()
